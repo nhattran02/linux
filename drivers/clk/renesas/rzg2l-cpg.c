@@ -190,6 +190,12 @@ struct rzg2l_pll5_mux_dsi_div_param {
 	u8 dsi_div_b;
 };
 
+struct rzg2l_cpg_cache {
+	u32 pll_clk1;
+	u32 mux;
+	u32 div;
+};
+
 /**
  * struct rzg2l_cpg_priv - Clock Pulse Generator Private Data
  *
@@ -223,6 +229,7 @@ struct rzg2l_cpg_priv {
 	struct generic_pm_domain genpd;
 
 	struct rzg2l_pll5_mux_dsi_div_param mux_dsi_div_params;
+	struct rzg2l_cpg_cache *cache;
 };
 
 static inline u8 rzg2l_cpg_div_ab(u8 a, u8 b)
@@ -2622,6 +2629,7 @@ static int __init rzg2l_cpg_probe(struct platform_device *pdev)
 	struct device_node *np = dev->of_node;
 	const struct rzg2l_cpg_info *info;
 	struct rzg2l_cpg_priv *priv;
+	struct rzg2l_cpg_cache *cached;
 	unsigned int nclks, i;
 	struct clk **clks;
 	int error;
@@ -2645,8 +2653,13 @@ static int __init rzg2l_cpg_probe(struct platform_device *pdev)
 	if (!clks)
 		return -ENOMEM;
 
+	cached = devm_kcalloc(dev, info->num_core_clks, sizeof(*cached), GFP_KERNEL);
+	if (!cached)
+		return -ENOMEM;
+
 	dev_set_drvdata(dev, priv);
 	priv->clks = clks;
+	priv->cache = cached;
 	priv->num_core_clks = info->num_total_core_clks;
 	priv->num_mod_clks = info->num_hw_mod_clks;
 	priv->num_resets = info->num_resets;
@@ -2692,10 +2705,94 @@ static int __init rzg2l_cpg_probe(struct platform_device *pdev)
 	return 0;
 }
 
+static int rzg2l_cpg_suspend(struct device *dev)
+{
+	struct rzg2l_cpg_priv *priv = dev_get_drvdata(dev);
+	const struct cpg_core_clk *core;
+	struct clk_hw *hw;
+	struct pll_clk *pll_clk;
+	struct g3l_dsi_div_hw_data *dsi_div;
+	unsigned int i;
+
+	for (i = 0; i < priv->info->num_core_clks; i++) {
+		core = &priv->info->core_clks[i];
+		if (priv->clks[core->id] == ERR_PTR(-ENOENT))
+			continue;
+
+		hw = __clk_get_hw(priv->clks[core->id]);
+
+		switch (core->type) {
+		case CLK_TYPE_G3L_PLLDSI:
+			pll_clk = to_pll(hw);
+			priv->cache[i].pll_clk1 = readl(pll_clk->base +
+						 CPG_PLL_CLK1_OFFSET(pll_clk->conf));
+			break;
+		case CLK_TYPE_MUX:
+		case CLK_TYPE_G3L_DSI_MUX:
+			priv->cache[i].mux = readl(priv->base +
+					     GET_REG_OFFSET(core->conf));
+			break;
+		case CLK_TYPE_DIV:
+		case CLK_TYPE_G3S_DIV:
+			priv->cache[i].div = readl(priv->base +
+					     GET_REG_OFFSET(core->conf));
+			break;
+		case CLK_TYPE_G3L_DSI_DIV:
+			dsi_div = to_g3l_dsi_div_hw_data(hw);
+			priv->cache[i].div = readl(priv->base + dsi_div->off);
+			break;
+		}
+	}
+
+       return 0;
+}
+
 static int rzg2l_cpg_resume(struct device *dev)
 {
 	struct rzg2l_cpg_priv *priv = dev_get_drvdata(dev);
+	const struct cpg_core_clk *core;
+	struct clk_hw *hw;
+	struct pll_clk *pll_clk;
+	struct g3l_dsi_div_hw_data *dsi_div;
+	u32 wen_mask = GENMASK(31, 16);
+	unsigned int i;
 	int ret;
+
+	for (i = 0; i < priv->info->num_core_clks; i++) {
+		core = &priv->info->core_clks[i];
+		if (priv->clks[core->id] == ERR_PTR(-ENOENT))
+			continue;
+
+		hw = __clk_get_hw(priv->clks[core->id]);
+
+		switch (core->type) {
+		case CLK_TYPE_G3L_PLLDSI:
+			pll_clk = to_pll(hw);
+			writel(priv->cache[i].pll_clk1,
+			       pll_clk->base + CPG_PLL_CLK1_OFFSET(pll_clk->conf));
+			fallthrough;
+		case CLK_TYPE_G3L_PLL:
+			/* Re-enable PLL */
+			if (__clk_get_enable_count(priv->clks[core->id]))
+				rzg3l_cpg_pll_clk_endisable(hw, true);
+			break;
+		case CLK_TYPE_MUX:
+		case CLK_TYPE_G3L_DSI_MUX:
+			writel(priv->cache[i].mux | wen_mask,
+			       priv->base + GET_REG_OFFSET(core->conf));
+			break;
+		case CLK_TYPE_DIV:
+		case CLK_TYPE_G3S_DIV:
+			writel(priv->cache[i].div | wen_mask,
+			       priv->base + GET_REG_OFFSET(core->conf));
+			break;
+		case CLK_TYPE_G3L_DSI_DIV:
+			dsi_div = to_g3l_dsi_div_hw_data(hw);
+			writel(RZG3L_SDIV_DIV_DSI_A_WEN | RZG3L_SDIV_DIV_DSI_B_WEN |
+			       priv->cache[i].div, priv->base + dsi_div->off);
+			break;
+		}
+	}
 
 	ret = rzg2l_cpg_deassert_crit_resets(&priv->rcdev, priv->info);
 	if (ret)
@@ -2707,7 +2804,7 @@ static int rzg2l_cpg_resume(struct device *dev)
 }
 
 static const struct dev_pm_ops rzg2l_cpg_pm_ops = {
-	NOIRQ_SYSTEM_SLEEP_PM_OPS(NULL, rzg2l_cpg_resume)
+	NOIRQ_SYSTEM_SLEEP_PM_OPS(rzg2l_cpg_suspend, rzg2l_cpg_resume)
 };
 
 static const struct of_device_id rzg2l_cpg_match[] = {

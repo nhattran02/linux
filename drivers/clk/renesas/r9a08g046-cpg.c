@@ -307,7 +307,7 @@ static const char * const sel_xspi[] = { ".pll2_div2", ".pll1_div2", ".pll2_div3
 /* Mux clock indices tables. */
 static const u32 mtable_sd[] = { 0, 1, 2, 3 };
 
-static const struct cpg_core_clk r9a08g046_core_clks[] __initconst = {
+static const struct cpg_core_clk r9a08g046_core_clks[] = {
 	/* External Clock Inputs */
 	DEF_INPUT("extal", CLK_EXTAL),
 	DEF_INPUT("eth0_txc_tx_clk", CLK_ETH0_TXC_TX_CLK_IN),
@@ -827,7 +827,7 @@ static const struct rzg2l_reset r9a08g046_resets[] = {
 	DEF_RST(R9A08G046_LVDS_RESET_N, 0x91c, 0),
 };
 
-static const unsigned int r9a08g046_crit_mod_clks[] __initconst = {
+static const unsigned int r9a08g046_crit_mod_clks[] = {
 	MOD_CLK_BASE + R9A08G046_GIC600_GICCLK,
 	MOD_CLK_BASE + R9A08G046_IA55_PCLK,
 	MOD_CLK_BASE + R9A08G046_IA55_CLK,
