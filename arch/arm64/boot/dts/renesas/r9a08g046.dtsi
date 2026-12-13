@@ -888,7 +888,7 @@
 			resets = <&cpg R9A08G046_TSU_PRESETN>;
 			power-domains = <&cpg>;
 			#thermal-sensor-cells = <0>;
-			io-channels = <&adc1 8>;
+			io-channels = <&adc1 0>;
 			io-channel-names = "tsu";
 		};
 
