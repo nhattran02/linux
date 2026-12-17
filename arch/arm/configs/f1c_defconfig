@@ -1,0 +1,9 @@
+CONFIG_ARCH_MULTI_V5=y
+# CONFIG_ARCH_MULTI_V7 is not set
+CONFIG_ARCH_F1C=y
+# GCC plugins need extra host development headers and are unnecessary here.
+# CONFIG_GCC_PLUGINS is not set
+CONFIG_OF=y
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+CONFIG_SERIAL_8250_DW=y
