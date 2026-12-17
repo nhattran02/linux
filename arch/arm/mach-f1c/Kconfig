@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config ARCH_F1C
+	bool "F1C-based boards"
+	depends on ARCH_MULTI_V5 && CPU_LITTLE_ENDIAN
+	help
+	  Support F1C100s/F1C200s boards using Device Tree through the F1C
+	  platform code in arch/arm/mach-f1c/.
