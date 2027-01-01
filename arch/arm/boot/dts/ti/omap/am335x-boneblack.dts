@@ -12,6 +12,24 @@
 / {
 	model = "TI AM335x BeagleBone Black";
 	compatible = "ti,am335x-bone-black", "ti,am335x-bone", "ti,am33xx";
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		cam_buf: buffer@9f000000 {
+			reg = <0x9f000000 0x100000>;	/* 1 MB */
+			no-map;
+		};
+	};
+
+	pru-camera {
+		compatible = "ti,pru-camera";
+		memory-region = <&cam_buf>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_xclk_pins &cam_bus_pins>;
+	};
 };
 
 &cpu0_opp_table {
@@ -23,6 +41,34 @@
 	opp-1000000000 {
 		/* OPP Nitro */
 		opp-supported-hw = <0x06 0x0100>;
+	};
+};
+
+&am33xx_pinmux {
+	cam_xclk_pins: cam-xclk-pins {
+		pinctrl-single,pins = <
+			AM33XX_PADCONF(AM335X_PIN_GPMC_A2, PIN_OUTPUT, MUX_MODE6)
+		>;
+	};
+
+	cam_bus_pins: cam-bus-pins {
+		pinctrl-single,pins = <
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_ACLKX,  PIN_INPUT_PULLDOWN, MUX_MODE6) /* D0 */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_FSX,    PIN_INPUT_PULLDOWN, MUX_MODE6) /* D1 */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_AXR0,   PIN_INPUT_PULLDOWN, MUX_MODE6) /* D2 */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_AHCLKR, PIN_INPUT_PULLDOWN, MUX_MODE6) /* D3 */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_ACLKR,  PIN_INPUT_PULLDOWN, MUX_MODE6) /* D4 */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_FSR,    PIN_INPUT_PULLDOWN, MUX_MODE6) /* D5 */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_AXR1,   PIN_INPUT_PULLDOWN, MUX_MODE6) /* D6 */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_AHCLKX, PIN_INPUT_PULLDOWN, MUX_MODE6) /* D7 */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_AD14,     PIN_INPUT_PULLDOWN, MUX_MODE6) /* PCLK */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_AD15,     PIN_INPUT_PULLDOWN, MUX_MODE6) /* VSYNC */
+			AM33XX_PADCONF(AM335X_PIN_UART1_TXD,     PIN_INPUT_PULLDOWN, MUX_MODE6) /* HREF */
+
+			/* second pads of P9_42 and P9_41: keep as inputs */
+			AM33XX_PADCONF(AM335X_PIN_ECAP0_IN_PWM0_OUT, PIN_INPUT, MUX_MODE7)
+			AM33XX_PADCONF(AM335X_PIN_XDMA_EVENT_INTR1,  PIN_INPUT, MUX_MODE7)
+		>;
 	};
 };
 
@@ -172,4 +218,20 @@
 
 &baseboard_eeprom {
 	vcc-supply = <&ldo4_reg>;
+};
+
+&epwmss1 {
+	status = "okay";
+};
+
+&ehrpwm1 {
+	status = "okay";
+};
+
+&lcdc {
+	status = "disabled";
+};
+
+&mcasp0 {
+	status = "disabled";
 };
