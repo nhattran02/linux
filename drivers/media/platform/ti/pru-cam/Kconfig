@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config VIDEO_TI_PRU_CAM
+	tristate "TI PRU parallel camera capture driver"
+	depends on V4L_PLATFORM_DRIVERS
+	depends on VIDEO_DEV
+	depends on SOC_AM33XX || COMPILE_TEST
+	select VIDEOBUF2_VMALLOC
+	help
+	  Capture frames from a parallel camera sensor using the PRU
+	  on AM335x.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called pru-cam.

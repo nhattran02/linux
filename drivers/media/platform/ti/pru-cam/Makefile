@@ -1,0 +1,1 @@
+obj-$(CONFIG_VIDEO_TI_PRU_CAM) += pru-cam.o
