@@ -28,7 +28,20 @@ struct pru_cam {
 	struct v4l2_device v4l2_dev;
 	struct video_device vdev;
 	struct mutex lock;
+	struct v4l2_pix_format fmt;
 };
+
+/* The only format the hardware can produce */
+static void pru_cam_fill_fmt(struct v4l2_pix_format *pix)
+{
+	pix->width = CAM_WIDTH;
+	pix->height = CAM_HEIGHT;
+	pix->pixelformat = V4L2_PIX_FMT_UYVY;
+	pix->field = V4L2_FIELD_NONE;
+	pix->bytesperline = CAM_WIDTH * 2;
+	pix->sizeimage = CAM_WIDTH * CAM_HEIGHT * 2;
+	pix->colorspace = V4L2_COLORSPACE_SRGB;
+}
 
 static int pru_cam_querycap(struct file *file, void *priv,
 							struct v4l2_capability *cap)
@@ -39,9 +52,66 @@ static int pru_cam_querycap(struct file *file, void *priv,
 	return 0;
 }
 
+/* Enumerate supported pixel formats (VIDIOC_ENUM_FMT) */
+static int pru_cam_enum_fmt_vid_cap(struct file *file, void *priv,
+									struct v4l2_fmtdesc *f)
+{
+	if (f->index > 0)
+		return -EINVAL;
+
+	f->pixelformat = V4L2_PIX_FMT_UYVY;
+	return 0;
+}
+
+static int pru_cam_enum_framesizes(struct file *file, void *priv,
+				   struct v4l2_frmsizeenum *fs)
+{
+	if (fs->index || fs->pixel_format != V4L2_PIX_FMT_UYVY)
+		return -EINVAL;
+
+	fs->type = V4L2_FRMSIZE_TYPE_DISCRETE;
+	fs->discrete.width = CAM_WIDTH;
+	fs->discrete.height = CAM_HEIGHT;
+
+	return 0;
+}
+
+/* Get current format (VIDIOC_G_FMT) */
+static int pru_cam_g_fmt_vid_cap(struct file *file, void *priv, struct v4l2_format *f)
+{
+	struct pru_cam *cam = video_drvdata(file);
+
+	f->fmt.pix = cam->fmt;
+	return 0;
+}
+
+static int pru_cam_try_fmt_vid_cap(struct file *file, void *priv,
+				   struct v4l2_format *f)
+{
+	pru_cam_fill_fmt(&f->fmt.pix);
+	return 0;
+}
+
+/* Set format (VIDIOC_S_FMT) */
+static int pru_cam_s_fmt_vid_cap(struct file *file, void *priv,
+								struct v4l2_format *f)
+{
+	struct pru_cam *cam = video_drvdata(file);
+
+	pru_cam_fill_fmt(&f->fmt.pix);
+
+	cam->fmt = f->fmt.pix;
+	return 0;
+}
+
 /* Define V4L2 IOCTL operations */
 static const struct v4l2_ioctl_ops pru_cam_ioctl_ops = {
 	.vidioc_querycap = pru_cam_querycap,
+	.vidioc_enum_fmt_vid_cap = pru_cam_enum_fmt_vid_cap,
+	.vidioc_enum_framesizes = pru_cam_enum_framesizes,
+	.vidioc_g_fmt_vid_cap   = pru_cam_g_fmt_vid_cap,
+	.vidioc_s_fmt_vid_cap   = pru_cam_s_fmt_vid_cap,
+	.vidioc_try_fmt_vid_cap = pru_cam_try_fmt_vid_cap,
 };
 
 /* Define standard V4L2 file operations */
@@ -63,6 +133,8 @@ static int pru_cam_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	mutex_init(&cam->lock);
+	/* Set default resolution/format */
+	pru_cam_fill_fmt(&cam->fmt);
 
 	/* Register top-level v4l2_device */
 	strscpy(cam->v4l2_dev.name, CAM_NAME, sizeof(cam->v4l2_dev.name));

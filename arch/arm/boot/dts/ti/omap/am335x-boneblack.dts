@@ -45,6 +45,10 @@
 };
 
 &am33xx_pinmux {
+	/* P9_41 is camera D6: don't drive CLKOUT2 on it */
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+
 	cam_xclk_pins: cam-xclk-pins {
 		pinctrl-single,pins = <
 			AM33XX_PADCONF(AM335X_PIN_GPMC_A2, PIN_OUTPUT, MUX_MODE6)
