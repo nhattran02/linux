@@ -29,6 +29,8 @@
 #define CAM_NAME	"pru-cam"
 #define CAM_WIDTH	320
 #define CAM_HEIGHT	240
+#define CTRL_ADDR	0x4A310000
+#define FRAME_ADDR	0x9F000000
 
 struct pru_cam_buffer {
 	struct vb2_v4l2_buffer vb;
@@ -47,6 +49,9 @@ struct pru_cam {
 	wait_queue_head_t wait;
 	struct task_struct *kthread;
 	u32 sequence;
+
+	void __iomem *ctrl_addr;	/* PRU shared RAM, 0x4A310000 */
+	void __iomem *frame_addr;	/* reserved DDR, 0x9F000000 */
 };
 
 /* The only format the hardware can produce */
@@ -190,10 +195,16 @@ static void pru_cam_return_all_buffers(struct pru_cam *cam,
 	spin_unlock_irq(&cam->qlock);
 }
 
+static bool pru_cam_frame_ready(struct pru_cam *cam)
+{
+	return (ioread32(cam->ctrl_addr) == 0);
+}
+
 static int pru_cam_thread(void *data)
 {
 	struct pru_cam *cam = (struct pru_cam *)data;
 	struct pru_cam_buffer *buf;
+	int ret;
 
 	while (!kthread_should_stop()) {
 		/* Sleep until there is a buffer, or we must stop */
@@ -211,9 +222,27 @@ static int pru_cam_thread(void *data)
 		list_del(&buf->list);
 		spin_unlock_irq(&cam->qlock);
 
-		/* Fill it with white color () */
-		memset32(vb2_plane_vaddr(&buf->vb.vb2_buf, 0),
-				 0x296e29f0, cam->fmt.sizeimage / 4);
+		/* Ask the PRU for one frame */
+		iowrite32(1, cam->ctrl_addr);
+		ret = wait_event_interruptible_timeout(cam->wait,
+						pru_cam_frame_ready(cam) || kthread_should_stop(),
+						msecs_to_jiffies(500));
+
+		if (kthread_should_stop()) {
+			spin_lock_irq(&cam->qlock);
+			list_add(&buf->list, &cam->buf_list);
+			spin_unlock_irq(&cam->qlock);
+			break;
+		}
+
+		if (ret == 0 || !pru_cam_frame_ready(cam)) { /* Timeout */
+			vb2_buffer_done(&buf->vb.vb2_buf, VB2_BUF_STATE_ERROR);
+			continue;
+		}
+
+		/* Copy the frame out of DDR */
+		memcpy_fromio(vb2_plane_vaddr(&buf->vb.vb2_buf, 0),
+					  cam->frame_addr, cam->fmt.sizeimage);
 
 		/* Label it and give it back to app */
 		buf->vb.sequence = cam->sequence++;
@@ -331,6 +360,15 @@ static int pru_cam_probe(struct platform_device *pdev)
 
 	/* Set default resolution/format */
 	pru_cam_fill_fmt(&cam->fmt);
+
+	/* Map memory regions */
+	cam->ctrl_addr = devm_ioremap(dev, CTRL_ADDR, 4096);
+	if (!cam->ctrl_addr)
+		return -ENOMEM;
+
+	cam->frame_addr = devm_ioremap(dev, FRAME_ADDR, cam->fmt.sizeimage);
+	if (!cam->frame_addr)
+		return -ENOMEM;
 
 	/* Register top-level v4l2_device */
 	strscpy(cam->v4l2_dev.name, CAM_NAME, sizeof(cam->v4l2_dev.name));
